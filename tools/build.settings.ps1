@@ -6,8 +6,8 @@ Properties {
 
 # ----------------- General -------------------------------------
     $DocsDirectory = "$ENV:BHProjectPath\docs"
-    $ModuleName = "PowervRA"
-    $ModuleAuthor = "JakkuLabs"
+    $ModuleName = "PowerVCFA"
+    $ModuleAuthor = "PowerVCFA contributors"
     $ReleaseDirectoryPath = "$($ENV:BHProjectPath)\Release\$($ModuleName)"
     $ModuleManifestVersion = "0.0.0"
 
@@ -19,7 +19,8 @@ Properties {
     $ScriptAnalyzerSettingsPath = "$PSScriptRoot\PSScriptAnalyzerSettings.psd1"
 
 # ----------------- GitHub ---------------------------------------
-    $OrgName = "JakkuLabs"
-    $RepositoryName = "PowervRA"
-    $RepositoryUrl = "https://github.com/jakkulabs/PowervRA"
+    # TODO: set to the owner of the PowerVCFA repository
+    $OrgName = "<owner>"
+    $RepositoryName = "PowerVCFA"
+    $RepositoryUrl = "https://github.com/$OrgName/PowerVCFA"
 }

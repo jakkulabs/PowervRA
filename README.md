@@ -1,130 +1,118 @@
-![Process PS Module](https://github.com/jakkulabs/PowervRA/actions/workflows/ps-module.yml/badge.svg) ![](https://img.shields.io/powershellgallery/v/PowervRA) ![](https://img.shields.io/powershellgallery/dt/PowervRA)
+# PowerVCFA
 
-# Welcome to PowervRA
-PowervRA is a PowerShell module built on top of the services exposed by the vRealize Automation REST API.
+PowerVCFA is a PowerShell module for **VMware Cloud Foundation Automation** (VCF Automation, formerly Aria Automation and vRealize Automation). Its commands work the way PowerCLI's do: they return typed objects that you can pipe between commands, and each object has methods for the operations that belong to it.
 
-**Note: this module is a community project and is not in any way supported by VMware.**
+PowerVCFA is a fork of [PowervRA](https://github.com/jakkulabs/PowervRA). It is a community project and is not supported by VMware or Broadcom.
 
-## Compatibility
+> **Status: early development.** Deployments, machines, projects and requests are built on the new class model. The other commands inherited from PowervRA have been renamed and still work, but they return plain objects until they are converted. See [Command status](#command-status).
 
-### vRealize Automation
+## Requirements
 
-**PowervRA 4.x and above is only compatible with vRA 8.x and the Cloud version. The API was completely changed after vRA 7.x and PowervRA has been re-written to support that going forward.**  
-**PowervRA 6.x is only compatible with vRA 8.12 and up**
+- PowerShell 7.4 or later, on Windows, Linux or macOS. Windows PowerShell 5.1 is not supported.
+- A VCF Automation server that serves the 8.x-style APIs (`/iaas/api`, `/deployment/api`, ...).
 
-| Version | Tested |
-| --- | --- |
-|8.0| :white_check_mark: |
-|Cloud API: 2019-01-15 | :white_check_mark: |
+## Install
 
+PowerVCFA is not on the PowerShell Gallery yet. To use it from source:
 
-For vRA versions prior to 8.0 / Cloud, the following are supported when using PowervRA release 3.x, currently 3.7.0. To install that version from the PowerShell Gallery use:
-
-```PowerShell
-Install-Module -Name PowervRA -RequiredVersion 3.7.0 -Scope CurrentUser
+```powershell
+git clone https://github.com/Stevio54/PowerVCFA.git
+Import-Module ./PowerVCFA/src/PowerVCFA.psd1
 ```
 
+## Quick start
 
-| Version | Tested |
-| --- | --- |
-|6.2.4*| :white_check_mark: |
-|7.0| :white_check_mark: |
-|7.0.1| :white_check_mark: |
-|7.1| :white_check_mark: |
-|7.2| :white_check_mark: |
-|7.3| :white_check_mark: |
+```powershell
+Connect-VCFAServer -Server vcfa01.corp.local -Credential (Get-Credential)
 
+# Pipelines, as in PowerCLI
+Get-VCFAMachine -Name 'web*' | Where-Object PowerState -eq Off | Start-VCFAMachine | Wait-VCFARequest
+Get-VCFAProject -Name 'Engineering' | Get-VCFADeployment -Status CREATE_FAILED | Remove-VCFADeployment
 
-* Support for 6.2.4 is limited given API restrictions. Functions which don't support 6.2.4 will exit early and cleanly.
+# Methods on objects
+$app = Get-VCFADeployment -Name 'my-app'
+$app.GetResources()
+$app.GetActions()                                        # the day-2 actions this deployment allows
+$app.InvokeAction('Deployment.ChangeLease', @{ Lease = 30 }, 'Project extended').Wait()
 
-### PowerShell Editions
-
-|Edition|Version|Tested|
-| --- | --- | --- |
-|PowerShell|7, 6.2.4| :white_check_mark: |
-|Windows PowerShell|5.1| :white_check_mark: |
-
-
-## Breaking Changes
-
-Listed here are the breaking changes made which required the major version to be incremented
-
-| PowervRA Version | Breaking Change |
-| --- | --- |
-|5.x -> 6.x| Switched to URL `/csp/gateway/am/api/login?access_token` for `Connect-vRAServer` required in vRA 8.12|
-|4.x -> 5.x| Removed UserAttribute Parameter from `Connect-vRAServer` |
-|3.x -> 4.x| Re-written module to work with new vRA 8.x and Cloud API |
-
-## Download
-
-You can grab the latest version of the module from the PowerShell Gallery by running the following command:
-
-```PowerShell
-Install-Module -Name PowervRA -Scope CurrentUser
+$vm = $app.GetMachines() | Select-Object -First 1
+$vm.Resize(4, 8192).Wait()
+$vm.NewSnapshot('before-patching')
+$vm.GetProject().Members
 ```
 
-For vRA 7.x and earlier compatibilty, be sure to use the latest 3.x version of PowervRA, currently 3.7.0:
+### Objects
 
-```PowerShell
-Install-Module -Name PowervRA -RequiredVersion 3.7.0 -Scope CurrentUser
+| Class | Main methods |
+|---|---|
+| `VCFAConnection` | `Get(path)`, `GetItems(path, query)`, `Request(method, path, query, body)` |
+| `VCFAProject` | `GetDeployments()`, `GetMachines()`, `Refresh()` |
+| `VCFADeployment` | `GetResources()`, `GetMachines()`, `GetProject()`, `GetRequests()`, `GetActions()`, `InvokeAction()`, `PowerOn()`, `PowerOff()`, `Delete()` |
+| `VCFADeploymentResource` | `GetActions()`, `InvokeAction()`, `GetDeployment()` |
+| `VCFADeploymentAction` | `Invoke()`, `Invoke(inputs)`, `Invoke(inputs, reason)` |
+| `VCFAMachine` | `PowerOn()`, `PowerOff()`, `Shutdown()`, `Reboot()`, `Reset()`, `Suspend()`, `Resize()`, `NewSnapshot()`, `GetDeployment()`, `GetProject()` |
+| `VCFAIaasRequest`, `VCFADeploymentRequest` | `Wait()`, `Refresh()`, `IsSuccessful()`; deployment requests also have `Cancel()` and `Dismiss()` |
+
+Every object has typed properties, such as `PowerState` (an enum) and `CreatedAt` (a `[datetime]`). It also has `ExtensionData`, which holds the full API response for fields that have no property of their own, and `Server`, the server it came from. The class names work in your own scripts after `Import-Module`, for example `[VCFAMachine]` or `[VCFARequestState]::Succeeded`.
+
+### If you know PowerCLI
+
+| PowerCLI | PowerVCFA |
+|---|---|
+| `Connect-VIServer`, `$DefaultVIServer`, `$DefaultVIServers` | `Connect-VCFAServer`, `$DefaultVCFAServer`, `$DefaultVCFAServers` |
+| `-Server` on every command | `-Server` takes a connection object or a server name |
+| `Get-VM \| Start-VM` | `Get-VCFAMachine \| Start-VCFAMachine` |
+| `-RunAsync` and `Wait-Task` | Commands return a request. Use `Wait-VCFARequest`, `.Wait()` or `-WaitForCompletion` |
+| `ExtensionData` | `ExtensionData` |
+| `Get-View` | `Invoke-VCFARestMethod`, for any endpoint that has no command yet |
+
+### Machine operations and day-2 actions
+
+When a machine belongs to a deployment, the machine methods and cmdlets (power, resize, snapshot) run the matching **day-2 action** on the machine's deployment resource, such as `Cloud.vSphere.Machine.PowerOff`. Day-2 policies and approvals therefore apply, and you get a `VCFADeploymentRequest` back. A request that needs approval shows `State` `AwaitingApproval`. A machine outside a deployment has no day-2 actions, so the IaaS API is used and you get a `VCFAIaasRequest`.
+
+Choose the route with `-Route`, or with the last argument of a method:
+
+| Route | Behaviour |
+|---|---|
+| `Auto` (default) | A day-2 action if the machine is in a deployment, otherwise the IaaS API |
+| `DeploymentAction` | Always a day-2 action. Fails for a machine outside a deployment. |
+| `IaasApi` | Always the IaaS API. **Bypasses day-2 policies and approvals.** |
+
+```powershell
+$vm.PowerOff()                                     # day-2 action when deployed
+$vm.PowerOff('IaasApi')                            # direct IaaS call
+Get-VCFAMachine -Name web01 | Resize-VCFAMachine -CPU 4 -Memory 8192 -Route DeploymentAction
+$vm.GetDeploymentResource().GetActions()           # the actions the machine's resource allows
 ```
 
-## Quick Start
+`Auto` never falls back to the IaaS API for a machine in a deployment. If the resource or action can't be found, or a policy doesn't entitle you to the action, the call fails and the error lists the actions that are available. Use `Invoke-VCFADeploymentAction` or `InvokeAction()` for custom actions and for inputs the built-in methods don't cover.
 
-### PowervRA 4.x, 5.x
+### Several servers
 
-Once you have installed and imported PowervRA, use Connect-vRAServer to connect to your vRA instance:
-
-**vRA 8 On-Premises**
-
-```PowerShell
-Connect-vRAServer -Server vraappliance01.domain.local -Credential (Get-Credential)
+```powershell
+$prod = Connect-VCFAServer -Server vcfa-prod.corp.local -Credential $cred
+$lab  = Connect-VCFAServer -Server vcfa-lab.corp.local  -Credential $cred -NotDefault
+Get-VCFADeployment -Server $lab
 ```
 
-If your instance has a self signed certificate you must use the **IgnoreCertRequirements** switch:
+Objects remember their connection, so methods called on them always go back to the server they came from. PowerVCFA renews the access token automatically before it expires.
 
-```PowerShell
-Connect-vRAServer -Server vraappliance01.domain.local -Credential (Get-Credential) -IgnoreCertRequirements
+## Command status
+
+- **Class-based:** `Connect-VCFAServer`, `Disconnect-VCFAServer`, `Invoke-VCFARestMethod`, `Wait-VCFARequest`, `Get-VCFARequest`, `Get-VCFAProject`, `Get-VCFAMachine`, `Start-`/`Stop-`/`Restart-`/`Suspend-VCFAMachine`, `Stop-`/`Restart-VCFAMachineGuestOS`, `Resize-VCFAMachine`, `New-VCFAMachineSnapshot`, `Get-VCFADeployment`, `Get-VCFADeploymentResource`, `Get-VCFADeploymentAction`, `Invoke-VCFADeploymentAction`, `Get-VCFADeploymentRequest`, `Remove-VCFADeployment`
+- **Inherited from PowervRA:** all other commands, renamed from `*-vRA*` to `*-VCFA*`. They return plain `PSCustomObject`s for now.
+
+To see how much of the API is covered, run `tools/Get-VCFAApiCoverage.ps1` against your server's OpenAPI documents.
+
+## Development
+
+```powershell
+Invoke-Pester -Path ./tests/Unit -Output Detailed     # offline unit tests (Pester 5)
+./tools/build.ps1 -Task Build                          # lint, manifest, release folder
 ```
 
-**vRA Cloud**
+The design and the rules for contributors are in [docs/design/class-model.md](docs/design/class-model.md).
 
-```PowerShell
-Connect-vRAServer -Server api.mgmt.cloud.vmware.com -APIToken 'CuIKrjQgI6htiyRgIyd0ZtQM91fqg6AQyQhwPFJYgzBsaIKxKcWHLAGk81kknulQ'
-```
+## Credits
 
-### PowervRA 3.x
-
-```PowerShell
-Connect-vRAServer -Server vra.corp.local -Tenant tenant01 -Credential (Get-Credential)
-```
-
-If your instance has a self signed certificate you must use the **IgnoreCertRequirements** switch:
-
-```PowerShell
-Connect-vRAServer -Server vra.corp.local -Tenant tenant01 -Credential (Get-Credential) -IgnoreCertRequirements
-```
-
-## Running Locally
-When developing, use the provided build script and import the module that is inside the Release directory.
-
-You **do not** have to manually edit src\PowervRA.psd1 when adding new functions
-
-```PowerShell
-# --- Run the build script
-.\tools\build.ps1
-
-# --- Import release module
-Import-Module .\Release\PowervRA\PowervRA.psd1 -Force
-```
-The default build will run some quick tests to catch any errors before you push your changes.
-
-## Documentation
-
-Documentation for each command can be viewed with Get-Help, e.g.:
-
-```
-Get-Help Get-vRACloudAccount
-```
-
-or online [here](https://jakkulabs.github.io/PowervRA/).
+PowerVCFA started from PowervRA by Jakku Labs and its contributors. Both projects are released under the MIT License.

@@ -1,5 +1,5 @@
-site_name: PowervRA Module Documentation
-site_url: https://jakkulabs.github.io/PowervRA/
+site_name: PowerVCFA Module Documentation
+site_url: https://<owner>.github.io/PowerVCFA/
 
 theme:
   name: material

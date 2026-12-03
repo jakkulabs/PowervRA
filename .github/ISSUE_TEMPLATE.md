@@ -4,7 +4,7 @@
 
 If it is a bug report:
 - make sure you are able to repro it on the latest released version. 
-You can install the latest version from https://github.com/Jakkulabs/PowervRA
+You can install the latest version from https://github.com/<owner>/PowerVCFA
 If it's not a bug, please remove the template and elaborate the issue in your own words.
 -->
 
@@ -23,11 +23,11 @@ Actual behavior
 Environment data
 ----------------
 
-<!-- provide the output of $PSVersionTable and $vRAConnection removing any sensitive data -->
+<!-- provide the output of $PSVersionTable and $DefaultVCFAServer removing any sensitive data -->
 
 ```powershell
 > $PSVersionTable
 
-> $vRAConnection
+> $DefaultVCFAServer
 
 ```

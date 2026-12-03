@@ -1,6 +1,8 @@
 @{
     ExcludeRules=@(
-
+        # Each file in src/Classes is analysed on its own, so types defined in other class files are
+        # reported as not found. The module loads all class files as one script, where they resolve.
+        'TypeNotFound'
     )
 
     Severity=@(

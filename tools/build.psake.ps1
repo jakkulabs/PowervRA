@@ -129,41 +129,13 @@ Task CreateArtifact {
     $ModuleManifestVersion = $ENV:GITVERSION_MajorMinorPatch
     Update-Metadata -Path "$($ReleaseDirectoryPath)\$($ModuleName).psd1" -PropertyName ModuleVersion -Value $ModuleManifestVersion
 
-    # --- Create an empty psm1 file
-    Write-Output "Creating base PSM1 file"
-    $PSM1 = New-Item -Path "$($ReleaseDirectoryPath)\$($ModuleName).psm1" -ItemType File -Force
-
-    $PSM1Header = Get-Content -Path $PSScriptRoot\template.psm1 -Raw
-
-    Set-Content -Path $PSM1.FullName -Value $PSM1Header -Encoding UTF8
-
-    # --- Process Functions
-    $Functions = Get-ChildItem -Path ..\src\Functions -File -Recurse
-    Write-Output "Processing function:"
-    foreach ($Function in $Functions) {
-
-        Write-Output "  - $($Function.BaseName)"
-        $Content = Get-Content -Path $Function.FullName -Raw
-        $Definition = @"
-<#
-    - Function: $($Function.BaseName)
-#>
-
-$($Content)
-`n
-"@
-
-        $Body += $Definition
-    }
-
-    Add-Content -Path $PSM1.FullName -Value $Body -Encoding UTF8
-
-    # Add export of aliases
-    if ($script:ExportAliases){
-
-        $AliasBody = "Export-ModuleMember -Alias " + ($script:ExportAliases -join ",")
-        Write-Output "Adding export alias content: $($AliasBody)"
-        Add-Content -Path $PSM1.FullName -Value $AliasBody -Encoding UTF8
+    # --- Copy the module as it is in src: the psm1 loader is the same for development and release.
+    # --- Classes are not concatenated into the psm1; the loader parses them as one unit and registers
+    # --- type accelerators, so [VCFAMachine] etc. work after Import-Module without 'using module'.
+    Write-Output "Copying module files"
+    Copy-Item -Path ..\src\$($ModuleName).psm1 -Destination $ReleaseDirectoryPath -Force
+    foreach ($Folder in 'Classes', 'Functions', 'Formats') {
+        Copy-Item -Path "..\src\$Folder" -Destination "$($ReleaseDirectoryPath)\$Folder" -Recurse -Force
     }
 }
 
@@ -186,7 +158,9 @@ Task ExecuteTest {
     $config.TestResult.Enabled = $true
     $config.TestResult.OutputFormat = 'JUnitXml'
     $config.Output.Verbosity = 'Detailed'
-    $config.Run.Path = "$ENV:BHProjectPath\tests\Test000-Module.Tests.ps1"
+    $config.Run.Path = "$ENV:BHProjectPath\tests\Unit"
+    # --- Test the packaged module in Release\, not src\
+    $ENV:POWERVCFA_TEST_MANIFEST = "$($ReleaseDirectoryPath)\$($ModuleName).psd1"
     $config.Run.Exit = $true
     Invoke-Pester -Configuration $config
 }

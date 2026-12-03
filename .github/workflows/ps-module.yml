@@ -117,14 +117,14 @@ jobs:
         uses: actions/download-artifact@v2
 
       - name: Publish Module to Prod PowerShell gallery
-        run: .\Tools\Publish-PSModule.ps1 -ApiKey ${{ secrets.PSGalleryApiKey }} -Path ".\Release\PowervRA" -CheckForExistingVersion -Verbose
+        run: .\Tools\Publish-PSModule.ps1 -ApiKey ${{ secrets.PSGalleryApiKey }} -Path ".\Release\PowerVCFA" -CheckForExistingVersion -Verbose
         shell: pwsh
 
       - name: Create Release
         id: create_release
         uses: ncipollo/release-action@v1
         with:
-          name: "PowervRA"
+          name: "PowerVCFA"
           artifacts: ".\\Release\\*.zip"
           body: ${{steps.github_release.outputs.changelog}}
           token: ${{ secrets.GITHUB_TOKEN }}
