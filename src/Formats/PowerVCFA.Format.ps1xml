@@ -30,14 +30,18 @@
           <TableColumnHeader><Label>Name</Label></TableColumnHeader>
           <TableColumnHeader><Label>PowerState</Label></TableColumnHeader>
           <TableColumnHeader><Label>Address</Label></TableColumnHeader>
-          <TableColumnHeader><Label>ProvisioningStatus</Label></TableColumnHeader>
+          <TableColumnHeader><Label>OsType</Label></TableColumnHeader>
+          <TableColumnHeader><Label>OwnedBy</Label></TableColumnHeader>
+          <TableColumnHeader><Label>Origin</Label></TableColumnHeader>
           <TableColumnHeader><Label>Id</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries><TableRowEntry><TableColumnItems>
           <TableColumnItem><PropertyName>Name</PropertyName></TableColumnItem>
           <TableColumnItem><PropertyName>PowerState</PropertyName></TableColumnItem>
           <TableColumnItem><PropertyName>Address</PropertyName></TableColumnItem>
-          <TableColumnItem><PropertyName>ProvisioningStatus</PropertyName></TableColumnItem>
+          <TableColumnItem><PropertyName>OsType</PropertyName></TableColumnItem>
+          <TableColumnItem><PropertyName>OwnedBy</PropertyName></TableColumnItem>
+          <TableColumnItem><PropertyName>Origin</PropertyName></TableColumnItem>
           <TableColumnItem><PropertyName>Id</PropertyName></TableColumnItem>
         </TableColumnItems></TableRowEntry></TableRowEntries>
       </TableControl>

@@ -1138,3 +1138,114 @@ Describe 'Approvals and block devices' {
         $Global:VCFATestBodies[0] | Should -BeLike '*/iaas/api/block-devices/bd1?*capacityInGB=20*'
     }
 }
+
+# ================================================================================================
+Describe 'Machine owner, origin, operating system and resource' {
+
+    BeforeEach {
+        Reset-TestConnections
+        $Script:Connection = Connect-TestServer
+        $Global:VCFATestUris = [System.Collections.Generic.List[string]]::new()
+        Mock Invoke-RestMethod -ModuleName PowerVCFA {
+            $Global:VCFATestUris.Add($Uri.OriginalString)
+            $Path = $Uri.AbsolutePath
+            if ($Path -eq '/iaas/api/machines') {
+                return [pscustomobject]@{ totalElements = 2; numberOfElements = 2; content = @(
+                    [pscustomobject]@{ id = 'm1'; name = 'web01'; deploymentId = 'd1'; owner = 'provisioner@corp'; ownerType = 'USER' },
+                    [pscustomobject]@{ id = 'm2'; name = 'loose01'; owner = 'iaas-owner@corp'; ownerType = 'USER'
+                                       customProperties = [pscustomobject]@{ osType = 'LINUX'; softwareName = 'Ubuntu Linux (64-bit)' } }
+                ) }
+            }
+            if ($Path -eq '/iaas/api/machines/m1') {
+                return [pscustomobject]@{ id = 'm1'; name = 'web01'; deploymentId = 'd1'; owner = 'provisioner@corp' }
+            }
+            if ($Path -eq '/deployment/api/deployments') {
+                return [pscustomobject]@{ last = $true; content = @([pscustomobject]@{
+                    id = 'd1'; name = 'app'; ownedBy = 'alice@corp'; ownerType = 'USER'
+                    resources = @(
+                        [pscustomobject]@{ id = 'r0'; name = 'net'; type = 'Cloud.vSphere.Network'; origin = 'DEPLOYED'; properties = [pscustomobject]@{} },
+                        [pscustomobject]@{ id = 'r1'; name = 'web01'; type = 'Cloud.vSphere.Machine'; origin = 'ONBOARDED'
+                                           properties = [pscustomobject]@{ resourceId = 'm1'; osType = 'WINDOWS'; softwareName = 'Microsoft Windows Server 2022 (64-bit)' } }
+                    )
+                }) }
+            }
+            throw "unexpected call $Path"
+        }
+    }
+
+    AfterAll { Remove-Variable -Name VCFATestUris -Scope Global -ErrorAction SilentlyContinue }
+
+    It 'fills OwnedBy, Origin and the OS from the deployment in one call' {
+        $Machines = Get-VCFAMachine
+        $Web = $Machines | Where-Object Name -eq 'web01'
+        $Web.OwnedBy | Should -Be 'alice@corp'
+        $Web.Origin | Should -Be 'ONBOARDED'
+        $Web.OsType | Should -Be 'WINDOWS'
+        $Web.OperatingSystem | Should -Be 'Microsoft Windows Server 2022 (64-bit)'
+
+        $Deployments = @($Global:VCFATestUris | Where-Object { $_ -like '*/deployment/api/deployments*' })
+        $Deployments.Count | Should -Be 1
+        $Deployments[0] | Should -BeLike '*ids=d1*'
+        $Deployments[0] | Should -BeLike '*expandResources=true*'
+    }
+
+    It 'keeps the iaas owner and the custom properties for a machine without a deployment' {
+        $Loose = Get-VCFAMachine | Where-Object Name -eq 'loose01'
+        $Loose.OwnedBy | Should -Be 'iaas-owner@corp'
+        $Loose.Origin | Should -BeNullOrEmpty
+        $Loose.OsType | Should -Be 'LINUX'
+        $Loose.OperatingSystem | Should -Be 'Ubuntu Linux (64-bit)'
+        $Loose.GetResource() | Should -BeNullOrEmpty
+    }
+
+    It 'returns the machine resource from GetResource() without another call' {
+        $Web = Get-VCFAMachine | Where-Object Name -eq 'web01'
+        $Before = $Global:VCFATestUris.Count
+        $Resource = $Web.GetResource()
+        $Resource | Should -BeOfType 'VCFADeploymentResource'
+        $Resource.Id | Should -Be 'r1'
+        $Resource.DeploymentId | Should -Be 'd1'
+        $Web.GetDeploymentResource().Id | Should -Be 'r1'
+        $Global:VCFATestUris.Count | Should -Be $Before
+    }
+
+    It 'skips the deployments with -SkipDeploymentDetails' {
+        $Web = Get-VCFAMachine -SkipDeploymentDetails | Where-Object Name -eq 'web01'
+        $Web.OwnedBy | Should -Be 'provisioner@corp'
+        $Web.Origin | Should -BeNullOrEmpty
+        @($Global:VCFATestUris | Where-Object { $_ -like '*/deployment/*' }).Count | Should -Be 0
+    }
+
+    It 'reads the resources separately when the server ignores expandResources' {
+        Mock Invoke-RestMethod -ModuleName PowerVCFA {
+            $Global:VCFATestUris.Add($Uri.OriginalString)
+            switch ($Uri.AbsolutePath) {
+                '/iaas/api/machines/m1' { return [pscustomobject]@{ id = 'm1'; name = 'web01'; deploymentId = 'd1' } }
+                '/deployment/api/deployments' { return [pscustomobject]@{ last = $true; content = @([pscustomobject]@{ id = 'd1'; ownedBy = 'bob@corp' }) } }
+                '/deployment/api/deployments/d1/resources' {
+                    return [pscustomobject]@{ last = $true; content = @([pscustomobject]@{ id = 'r1'; type = 'Cloud.vSphere.Machine'; origin = 'DEPLOYED'; properties = [pscustomobject]@{ resourceId = 'm1' } }) }
+                }
+            }
+            throw "unexpected call $($Uri.AbsolutePath)"
+        }
+        $Web = Get-VCFAMachine -Id 'm1'
+        $Web.OwnedBy | Should -Be 'bob@corp'
+        $Web.Origin | Should -Be 'DEPLOYED'
+    }
+
+    It 'loads the details again on Refresh() once they were loaded' {
+        $Web = Get-VCFAMachine -Id 'm1'
+        $Web.Origin | Should -Be 'ONBOARDED'
+        $null = $Web.Refresh()
+        $Web.Origin | Should -Be 'ONBOARDED'
+        $Web.OwnedBy | Should -Be 'alice@corp'
+    }
+
+    It 'loads the details for one machine on request' {
+        $Web = Get-VCFAMachine -Id 'm1' -SkipDeploymentDetails
+        $Web.Origin | Should -BeNullOrEmpty
+        $Web.LoadDeploymentDetails()
+        $Web.Origin | Should -Be 'ONBOARDED'
+        $Web.OsType | Should -Be 'WINDOWS'
+    }
+}

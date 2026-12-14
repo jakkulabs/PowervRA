@@ -32,7 +32,21 @@ class VCFAMachine : VCFAObject {
     [Nullable[datetime]]$CreatedAt
     [Nullable[datetime]]$UpdatedAt
 
+    # --- From the deployment and the machine's deployment resource (see LoadDeploymentDetails).
+    # --- OwnedBy: the deployment's owner, or the iaas owner for a machine without a deployment.
+    # --- Origin: DEPLOYED, ONBOARDED, MIGRATED or DISCOVERED; $null for a machine without a deployment.
+    [string]$OwnedBy
+    [string]$OwnerType
+    [string]$Origin
+
+    # --- The guest OS, from the machine's custom properties (osType, softwareName) or, when they are
+    # --- missing, its deployment resource's properties. Not in the OpenAPI documents: vSphere machines
+    # --- carry them; other clouds may not. OsType is e.g. LINUX or WINDOWS; OperatingSystem the full name.
+    [string]$OsType
+    [string]$OperatingSystem
+
     hidden [VCFADeploymentResource]$DeploymentResourceCache
+    hidden [bool]$DeploymentDetailsLoaded
 
     VCFAMachine([psobject]$Data, [VCFAConnection]$Connection) : base($Data, $Connection) { }
 
@@ -54,7 +68,21 @@ class VCFAMachine : VCFAObject {
         $this.CustomProperties = [VCFAObject]::ToHashtable($Data.customProperties)
         $this.CreatedAt = [VCFAObject]::ToDate($Data.createdAt)
         $this.UpdatedAt = [VCFAObject]::ToDate($Data.updatedAt)
+        $this.OwnedBy = $Data.owner
+        $this.OwnerType = $Data.ownerType
+        $this.Origin = $null
+        $this.OsType = [VCFAMachine]::FirstValue($this.CustomProperties, @('osType', 'os.type', 'guestOsFamily'))
+        $this.OperatingSystem = [VCFAMachine]::FirstValue($this.CustomProperties, @('softwareName', 'guestOS', 'guestOsName', 'osName'))
         $this.DeploymentResourceCache = $null
+        $this.DeploymentDetailsLoaded = $false
+    }
+
+    # --- Re-read the machine, and its deployment details too if they had been loaded
+    [VCFAObject] Refresh() {
+        $Reload = $this.DeploymentDetailsLoaded
+        $this.Load($this.Connection.Get($this.SelfPath()))
+        if ($Reload) { $this.LoadDeploymentDetails() }
+        return $this
     }
 
     static [VCFAPowerState] ParsePowerState([string]$Value) {
@@ -364,6 +392,8 @@ class VCFAMachine : VCFAObject {
     }
 
     # --- This machine's resource in its deployment ($null when not found or not in a deployment)
+    [VCFADeploymentResource] GetResource() { return $this.GetDeploymentResource() }
+
     [VCFADeploymentResource] GetDeploymentResource() {
         if (-not $this.DeploymentId) { return $null }
         if ($null -eq $this.DeploymentResourceCache) {
@@ -372,8 +402,68 @@ class VCFAMachine : VCFAObject {
             $Resources = @($Connection.GetItems("/deployment/api/deployments/$OwnerId/resources", $null) |
                 ForEach-Object { [VCFADeploymentResource]::new($_, $Connection, $OwnerId) })
             $this.DeploymentResourceCache = [VCFAMachine]::FindResource($Resources, $this)
+            if ($null -ne $this.DeploymentResourceCache) { $this.UseResourceDetails($this.DeploymentResourceCache) }
         }
         return $this.DeploymentResourceCache
+    }
+
+    # ============================================================================ deployment details
+
+    # --- Fill OwnedBy, OwnerType and Origin from the machine's deployment and deployment resource
+    [void] LoadDeploymentDetails() { [VCFAMachine]::LoadDeploymentDetails([VCFAMachine[]]@($this)) }
+
+    # --- The same for many machines at once: one call per 25 deployments (deployments with their
+    # --- resources), instead of two calls per machine. Get-VCFAMachine uses this.
+    static [void] LoadDeploymentDetails([VCFAMachine[]]$Machines) {
+        $Deployed = @($Machines | Where-Object { $null -ne $_ -and $_.DeploymentId })
+        foreach ($Group in @($Deployed | Group-Object -Property Server)) {
+            $Connection = $Group.Group[0].Connection
+            $DeploymentIds = @($Group.Group.DeploymentId | Sort-Object -Unique)
+            for ($Start = 0; $Start -lt $DeploymentIds.Count; $Start += 25) {
+                $Batch = @($DeploymentIds[$Start..([Math]::Min($Start + 24, $DeploymentIds.Count - 1))])
+                $Query = @{ ids = ($Batch -join ','); expandResources = 'true' }
+                foreach ($DeploymentData in @($Connection.GetItems('/deployment/api/deployments', $Query))) {
+                    if ($null -eq $DeploymentData -or -not $DeploymentData.id) { continue }
+                    $BatchDeploymentId = "$($DeploymentData.id)"
+                    $ResourceData = @(@($DeploymentData.resources) | Where-Object { $null -ne $_ })
+                    if ($ResourceData.Count -eq 0) {
+                        # --- A server that ignores expandResources: read this deployment's resources once
+                        $ResourceData = @($Connection.GetItems("/deployment/api/deployments/$BatchDeploymentId/resources", $null))
+                    }
+                    $Resources = [VCFADeploymentResource[]]@($ResourceData | ForEach-Object { [VCFADeploymentResource]::new($_, $Connection, $BatchDeploymentId) })
+                    foreach ($Machine in @($Group.Group | Where-Object { $_.DeploymentId -eq $BatchDeploymentId })) {
+                        $Machine.ApplyDeploymentDetails($DeploymentData, $Resources)
+                    }
+                }
+            }
+        }
+    }
+
+    # --- Origin from the resource; the OS from its properties when the machine did not have it
+    hidden [void] UseResourceDetails([VCFADeploymentResource]$Resource) {
+        $this.Origin = $Resource.Origin
+        $ResourceProperties = [VCFAObject]::ToHashtable($Resource.Properties)
+        if (-not $this.OsType) { $this.OsType = [VCFAMachine]::FirstValue($ResourceProperties, @('osType', 'os.type', 'guestOsFamily')) }
+        if (-not $this.OperatingSystem) { $this.OperatingSystem = [VCFAMachine]::FirstValue($ResourceProperties, @('softwareName', 'guestOS', 'guestOsName', 'osName')) }
+    }
+
+    static [string] FirstValue([hashtable]$Table, [string[]]$Keys) {
+        if ($null -eq $Table) { return $null }
+        foreach ($Key in $Keys) { if ($Table.ContainsKey($Key) -and "$($Table[$Key])") { return "$($Table[$Key])" } }
+        return $null
+    }
+
+    hidden [void] ApplyDeploymentDetails([psobject]$DeploymentData, [VCFADeploymentResource[]]$Resources) {
+        if ($DeploymentData.ownedBy) {
+            $this.OwnedBy = $DeploymentData.ownedBy
+            $this.OwnerType = $DeploymentData.ownerType
+        }
+        $MatchedResource = if ($Resources.Count) { [VCFAMachine]::FindResource($Resources, $this) } else { $null }
+        if ($null -ne $MatchedResource) {
+            $this.DeploymentResourceCache = $MatchedResource
+            $this.UseResourceDetails($MatchedResource)
+        }
+        $this.DeploymentDetailsLoaded = $true
     }
 
     # --- Match a machine to its deployment resource. The deployment API does not document a link

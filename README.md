@@ -59,7 +59,7 @@ Get-VCFAProject -Name 'Engineering' | Add-VCFAProjectZoneAssignment -ZoneId $zon
 | `VCFADeployment` | `GetResources()`, `GetResource()`, `GetMachines()`, `GetProject()`, `GetRequests()`, `GetUserEvents()`, `GetExpenseHistory()`, `GetActions()`, `InvokeAction()`, `PowerOn()`, `PowerOff()`, `Update()`, `Delete()`; static `NameExists()` |
 | `VCFADeploymentResource` | `GetActions()`, `InvokeAction()`, `GetRequests()`, `GetMachine()`, `GetDeployment()`, `Delete()` |
 | `VCFADeploymentAction` | `Invoke()`, `Invoke(inputs)`, `Invoke(inputs, reason)` |
-| `VCFAMachine` | `PowerOn()`, `PowerOff()`, `Shutdown()`, `Reboot()`, `Reset()`, `Suspend()`, `Resize()`, `NewSnapshot()`, `GetSnapshots()`, `RevertToSnapshot()`, `RemoveSnapshot()`, `GetDisks()`, `AttachDisk()`, `DetachDisk()`, `GetNetworkInterfaces()`, `ChangeSecurityGroups()`, `Update()`, `Unregister()`, `Remove()`, `GetDeployment()`, `GetDeploymentResource()`, `GetProject()`, `GetRequests()`; static `Create()` |
+| `VCFAMachine` | `PowerOn()`, `PowerOff()`, `Shutdown()`, `Reboot()`, `Reset()`, `Suspend()`, `Resize()`, `NewSnapshot()`, `GetSnapshots()`, `RevertToSnapshot()`, `RemoveSnapshot()`, `GetDisks()`, `AttachDisk()`, `DetachDisk()`, `GetNetworkInterfaces()`, `ChangeSecurityGroups()`, `Update()`, `Unregister()`, `Remove()`, `GetDeployment()`, `GetResource()` (alias `GetDeploymentResource()`), `LoadDeploymentDetails()`, `GetProject()`, `GetRequests()`; static `Create()` |
 | `VCFAMachineSnapshot` | `Revert()`, `Remove()`, `GetMachine()` |
 | `VCFAMachineDisk` | `Detach()`, `GetBlockDevice()`, `GetMachine()` |
 | `VCFAMachineNetworkInterface` | `Update()`, `SetSecurityGroups()`, `GetMachine()` |
@@ -73,6 +73,12 @@ Get-VCFAMachine -Name web01 | Get-VCFAMachineDisk | ForEach-Object { $_.GetBlock
 Get-VCFABlockDevice -Name data* | Resize-VCFABlockDevice -CapacityInGB 40 -WaitForCompletion
 Get-VCFAApproval | Approve-VCFAApproval -Comment 'Approved for Q3'
 Get-VCFABlueprint -Name 'web' | Get-VCFABlueprintVersion | Where-Object Version -eq '2.0' | Publish-VCFABlueprintVersion
+```
+
+Machines from `Get-VCFAMachine` also carry details from their deployment: `OwnedBy` and `OwnerType` (the deployment's owner; the iaas owner for a machine without a deployment), `Origin` (`DEPLOYED`, `ONBOARDED`, `MIGRATED` or `DISCOVERED`; empty without a deployment), and `OsType` and `OperatingSystem` (from the machine's custom properties, or its deployment resource). They cost one extra call per 25 deployments; `-SkipDeploymentDetails` leaves them out, and `$Machine.LoadDeploymentDetails()` loads them later.
+
+```powershell
+Get-VCFAMachine | Where-Object Origin -eq 'ONBOARDED' | Format-Table Name, OwnedBy, OsType, OperatingSystem
 ```
 
 Every object has typed properties, such as `PowerState` (an enum) and `CreatedAt` (a `[datetime]`). It also has `ExtensionData`, which holds the full API response for fields that have no property of their own, and `Server`, the server it came from. The class names work in your own scripts after `Import-Module`, for example `[VCFAMachine]` or `[VCFARequestState]::Succeeded`.

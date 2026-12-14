@@ -29,6 +29,10 @@ function Get-VCFAMachine {
     .PARAMETER Filter
     An OData $filter expression, e.g. "powerState eq 'OFF'"
 
+    .PARAMETER SkipDeploymentDetails
+    Do not read the machines' deployments. OwnedBy is then the owner the iaas API reports, and Origin is
+    empty until GetResource() or LoadDeploymentDetails() is called. Faster for large lists.
+
     .PARAMETER Server
     The connection to use. Defaults to the default connection; ignored for -Deployment and -Project.
 
@@ -43,6 +47,12 @@ function Get-VCFAMachine {
 
     .EXAMPLE
     Get-VCFADeployment -Name 'my-app' | Get-VCFAMachine
+
+    .EXAMPLE
+    Get-VCFAMachine | Where-Object Origin -eq 'ONBOARDED' | Format-Table Name, OwnedBy, Origin
+
+    .EXAMPLE
+    (Get-VCFAMachine -Name 'web01').GetResource().GetActions()
 
     .EXAMPLE
     $Machine = Get-VCFAMachine -Name 'web01'
@@ -71,6 +81,9 @@ function Get-VCFAMachine {
         [String]$Filter,
 
         [Parameter()]
+        [Switch]$SkipDeploymentDetails,
+
+        [Parameter()]
         [Object]$Server
     )
 
@@ -81,7 +94,7 @@ function Get-VCFAMachine {
     }
 
     Process {
-        try {
+        $Machines = try {
             switch ($PSCmdlet.ParameterSetName) {
                 'ById' {
                     foreach ($Item in $Id) {
@@ -107,5 +120,13 @@ function Get-VCFAMachine {
         catch {
             $PSCmdlet.WriteError((ConvertTo-VCFAErrorRecord -ErrorRecord $_))
         }
+        $Machines = @($Machines | Where-Object { $_ -is [VCFAMachine] })
+        if ($Machines.Count -and -not $SkipDeploymentDetails.IsPresent) {
+            try { [VCFAMachine]::LoadDeploymentDetails([VCFAMachine[]]$Machines) }
+            catch {
+                Write-Warning -Message "Could not read the machines' deployments, so OwnedBy is the iaas owner and Origin is empty: $($_.Exception.Message)"
+            }
+        }
+        $Machines
     }
 }
